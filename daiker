@@ -148,11 +148,16 @@ function get_free_ports {
 			read -r ChkPort
 			echo $ChkPort
 			cat
-			for ((i=0; i<10; i++))
+			for ((i=0;; i++))
 			do
-				! fuser $ChkPort/$1 || break
+				[ -d /proc/$$ ] || break
+				! fuser $ChkPort/$1 &> /dev/null || break
+				[ $i -lt 60 ] || {
+					echo "ERR-005: Lock expired after $i seconds" 1>&2
+					break
+				}
 				sleep 1
-			done &> /dev/null &
+			done > /dev/null &
 		} || :
 }
 
@@ -168,7 +173,7 @@ function get_hostfwd {
 }
 
 function version {
-	die 20261005
+	die 20261020
 }
 
 [ $# -gt 0 ] || die
