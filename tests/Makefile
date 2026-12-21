@@ -20,7 +20,7 @@ all : var/test1-modloop var/test2-uefi var/test3-cloudimage
 
 var/test3-cloudimage : var/setup
 	$(Wget) https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2
-	daiker run \
+	../daiker run \
 		-Q '-serial stdio' \
 		$(@D)/overlay.qcow2:$(@D)/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2 \
 		&> $@.log &
@@ -29,7 +29,7 @@ var/test3-cloudimage : var/setup
 var/test2-uefi : Iso := alpine-standard-3.24.1-x86_64.iso
 var/test2-uefi : var/setup
 	$(Wget) $(Alpine)/v3.24/releases/x86_64/$(Iso)
-	daiker run -ui $(@D)/$(Iso) $@.qcow2=1G \
+	../daiker run -ui $(@D)/$(Iso) $@.qcow2=1G \
 		-Q '-serial stdio' \
 		&> $@.log &
 	$(Check)
@@ -38,7 +38,7 @@ var/test1-modloop : Edge := $(Alpine)/edge/releases/x86_64/netboot
 var/test1-modloop : var/setup
 	$(Wget) $(Edge)/vmlinuz-virt
 	$(Wget) $(Edge)/initramfs-virt
-	daiker run -c 1 -r 128M -M q35 \
+	../daiker run -c 1 -r 128M -M q35 \
 		-Q '-serial stdio' \
 		-Q '-kernel $(@D)/vmlinuz-virt' \
 		-Q '-initrd $(@D)/initramfs-virt' \

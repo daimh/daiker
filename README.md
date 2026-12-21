@@ -16,7 +16,7 @@ Why daiker?
 
 ## Prerequisites
 
-1. Enable KVM (for good perfomance):
+1. Enable KVM (for good performance):
 
 ```bash
 modprobe kvm
@@ -46,7 +46,7 @@ mv daiker ~/bin/
 wget https://dl-cdn.alpinelinux.org/alpine/v3.23/releases/x86_64/alpine-standard-3.23.3-x86_64.iso
 
 # Build base image
-daiker build -i alpine-standard-3.23.3-x86_64.iso base.qcow2=1G
+daiker run -i alpine-standard-3.23.3-x86_64.iso base.qcow2=1G
 ```
 
 Inside the VM:
@@ -127,7 +127,6 @@ daiker run -Q "-drive file=/dev/sdz,format=raw" windows.qcow2
 
 ```bash
 daiker -h
-daiker build -h
 daiker run -h
 ```
 append '-v' to any sub-commands to check out the backend qemu commands
@@ -142,7 +141,7 @@ Developed by [Manhong Dai](mailto:manhongdai@gmail.com)
 
 Copyright © University of Michigan
 
-License [GPLv3+](https://gnu.org/licenses/gpl.html): GNU GPL version 3 or later 
+License [MIT](https://mit-license.org/)
 
 This is free software: you are free to change and redistribute it.
 

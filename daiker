@@ -5,13 +5,6 @@ set -fEeuo pipefail
 function die {
 	local UsageRun="Run a VM with qcow2 images"
 	local UsageInspect="Inspect relationships between qcow2 images"
-	local OptRI="OPTIONS
-    -h, --help
-        Show this help message
-    --version
-        Show version information
-    -v
-        Enable verbose output"
 	local Copyright="AUTHOR
     Manhong Dai
 COPYRIGHT
@@ -21,7 +14,7 @@ LICENSE
 	# PRINTF
 	if [ "$#" -eq 1 ]
 	then
-		printf "$1\n"
+		printf "%s\n" "$1"
 	elif [ "$#" -eq 0 ]
 	then
 		printf "daiker — A Docker-like VM tool based on QEMU and KVM
@@ -54,7 +47,7 @@ DESCRIPTION
         Create a qcow2 overlay backed by the specified image.
 
 EXAMPLES
-    Installation with Ubuntu Is
+    Installation with Ubuntu is
         daiker run -i ubuntu-26.04.1-live-server-amd64.iso ubuntu.qcow2=50G
         daiker run overlay.qcow2:ubuntu.qcow2
     Forward host TCP ports to the VM
@@ -131,7 +124,6 @@ OPTIONS
 		|| kill 0
 }
 
-exec 123>/tmp/daiker.lock
 function get_free_ports {
 	[ "$1" != "tcp" -a "$1" != "udp" ] && die "ERR-015: contact developer"
 	flock -x 123 || die "ERR-003: failed to flock /tmp/daiker.lock"
@@ -173,18 +165,18 @@ function get_hostfwd {
 }
 
 function version {
-	die 20261020
+	die 20261220
 }
 
 [ $# -gt 0 ] || die
 [ "$1" != "-h" -a "$1" != "--help" -a "$1" != "help" ] || die
 Command=$1
-shift || die
+shift
 if [ "$Command" = "run" ]
 then
 	OptShort="hvc:r:M:i:de:up:T:U:D:Q:"
-	OptLong="help,version,cpu:,ram:,machine:,iso:,disable-public-net\
-,enable-private-net:,uefi,mount:,tcp-port:,udp-port:display:,qemu-parameter"
+	OptLong="help,version,cpu:,ramsize:,machine:,iso:,disable-public-net\
+,enable-private-net:,uefi,mount:,tcp-port:,udp-port:,display:,qemu-parameter:"
 	OPTS=$(getopt -o $OptShort --long "$OptLong" -n daiker -- "$@")
 elif [ "$Command" = "inspect" ]
 then
@@ -316,19 +308,24 @@ then
 	[ $# -gt 0 ] || die "ERR-013: run 'daiker $Command -h/--help'"
 	List=$(mktemp)
 	trap 'rm -f $List' EXIT
-	timeout $Timeout find $@ -type f -exec bash -c \
-			"file {} | grep 'QEMU QCOW'" \; > $List \
-		|| die "ERR-033: Search timed out after $Timeout second. Try \
-increasing it with the -t."
-	cat $List | while IFS=: read Filename Desc
+	( timeout $Timeout find "$@" -type f -exec file -0 {} + \
+		|| ( 
+			[[ $? = 124 ]] \
+			&& die "ERR-033: Search timed out after $Timeout second. Try \
+increasing it with the -t." \
+			|| die "ERR-035: 'find' failed"
+		) \
+	) | grep -a "QEMU QCOW" > $List || :
+	cat $List | while IFS= read -r -d '' Filename && IFS= read -r Desc
 	do
 		Backing="."
 		Filename=$(realpath --relative-to=. $Filename)
 		if echo $Desc | grep -q 'has backing file (path'
 		then	
-			Backing=$(realpath --relative-to=. $(dirname $Filename)/$(
-				echo $Desc | sed "s/.*has backing file (path //; s/).*//"
-			) )
+			Backing=$(echo $Desc | sed "s/.*has backing file (path //; s/).*//") 
+			[[ "$Backing" = /* ]] || Backing=$(
+				realpath --relative-to=. $(dirname $Filename)/$Backing
+			)
 			[ -e "$Backing" ] || Backing="$Backing (MISSING)"
 		fi
 		Running=$( fuser $Filename 2>&1 | cut -d : -f 2- || : )
@@ -351,8 +348,12 @@ def get_width_and_pids(children, print_pids, my_pids, node, depth):
     return max_width, my_pids.get(node, set()) | child_pids
 
 
-def print_tree(children, print_pids, node, prefix, width):
+def print_tree(children, print_pids, node, prefix, width, printed):
     for i, child in enumerate(sorted(children.get(node, []))):
+        if child in printed:
+            print("ERR-036: unexpected loop dependency", file=sys.stderr)
+            sys.exit(1)
+        printed.add(child)
         if i == len(children[node]) - 1:
             branch, connector = "└", " "
         else:
@@ -364,7 +365,7 @@ def print_tree(children, print_pids, node, prefix, width):
         else:
             print(f"{left:<{width}} : {pids}")
         print_tree(
-            children, print_pids, child, f"{prefix}{connector}   ", width
+            children, print_pids, child, f"{prefix}{connector}   ", width, printed
         )
 
 
@@ -387,10 +388,12 @@ def main():
             )
             if width > max_width:
                 max_width = width
+    printed = set()
     for node in children.keys():
         if node not in has_parent:
             print(node)
-            print_tree(children, print_pids, node, "", max_width)
+            printed.add(node)
+            print_tree(children, print_pids, node, "", max_width, printed)
 
 
 if __name__ == "__main__":
@@ -421,26 +424,27 @@ mismatches"
 		fi
 	elif [[ "$Arg" == *":"* ]]; then
 		Filename=${Arg%%:*}
-		Backing=${Arg#*:}
-		[ -f "$Backing" ] || die "ERR-019: no such a backing image $Backing"
+		BackingOrig=${Arg#*:}
+		[ -f "$BackingOrig" ] \
+			|| die "ERR-019: no such a backing image $BackingOrig"
 		Dirname=$(dirname $Filename)
 		[ -d $Dirname ] || die "ERR-029: no such directory $Dirname"
-		Backing=$(realpath --relative-to=$Dirname $Backing)
+		BackingRelv=$(realpath --relative-to=$Dirname $BackingOrig)
 		if [ ! -f "$Filename" ]
 		then
-			qemu-img create -qf qcow2 -b "$Backing" -F qcow2 $Filename
-		elif [ "$Backing" != \
+			qemu-img create -qf qcow2 -b "$BackingRelv" -F qcow2 $Filename
+		elif [ "$BackingRelv" != \
 			"$(qemu-img info "$Filename" | grep "^backing file:" \
 				| cut -d " " -f 3 )" \
 		]
 		then
 			die "ERR-010: The specified backing image for \"$Filename\" is \
-\"$Backing\", but command \"qemu-img info $Filename\" reports a differnt \
+\"$BackingRelv\", but command \"qemu-img info $Filename\" reports a different \
 backing image."
 		fi
-		[ ! -w $Backing ] \
-			|| chmod a-w $Backing \
-			|| echo "Warning: Could not set $Backing to read-only. Continuing."
+		[ ! -w $BackingOrig ] \
+			|| chmod a-w $BackingOrig \
+			|| echo "Warning: failed to set $BackingOrig read-only. Continuing."
 	elif [ -f "$Arg" ]
 	then
 		Filename=$Arg
@@ -466,18 +470,21 @@ do
 		MacAddr=$(printf "52:54:00:%02x:%02x:%02x\n" $(( $RANDOM % 256)) \
 			$(( $RANDOM % 256)) $(( $RANDOM % 256)) )
 	else
-		MacAddr=$(printf "52:54:00:${EnablePrivateNets[$i]}\n")
+		MacAddr=$(printf "52:54:00:%s\n" "${EnablePrivateNets[$i]}")
 	fi
 	PrvNet+=" -device virtio-net-pci,netdev=n$i,mac=$MacAddr -netdev \
 socket,id=n$i,mcast=230.$(($(id -u) % 239)).$(($(id -u) % 241)).\
 $(($(id -u) % 251)):$(($(id -u) % 9973 + 30000+$i)),localaddr=127.0.0.1"
 done
+
+exec 123>/tmp/daiker.lock
+chmod 666 /tmp/daiker.lock || :
 if [[ ${#TcpPorts[@]} -gt 0 ]]
 then
 	[ "$DisablePublicNet" != "YES" ] || die "ERR-006: -T cannot be used with -d"
 	HostFwd=$( get_hostfwd tcp ${TcpPorts[@]} )
 	[ -n "$HostFwd" ] \
-		|| die "ERR-016: faield to get a idle tcp port on physical machine"
+		|| die "ERR-016: failed to get a idle tcp port on physical machine"
 	echo "TCP ports: $HostFwd"
 	PubNet="$PubNet,$HostFwd"
 fi
@@ -487,7 +494,7 @@ then
 		|| die "ERR-030: -U cannot be used with -d"
 	HostFwd=$( get_hostfwd udp ${UdpPorts[@]} )
 	[ -n "$HostFwd" ] \
-		|| die "ERR-017: faield to get a idle udp port on physical machine"
+		|| die "ERR-017: failed to get a idle udp port on physical machine"
 	echo "UDP ports: $HostFwd"
 	PubNet="$PubNet,$HostFwd"
 fi
